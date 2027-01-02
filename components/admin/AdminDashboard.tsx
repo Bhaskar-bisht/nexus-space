@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   Briefcase,
   Check,
@@ -10,11 +11,13 @@ import {
   GraduationCap,
   Inbox,
   LayoutDashboard,
+  LogOut,
   Menu,
   Plus,
   Save,
   Search,
   Settings,
+  Shield,
   Sparkles,
   Trash2,
   User,
@@ -48,7 +51,8 @@ type AdminTab =
   | "education"
   | "skills"
   | "messages"
-  | "settings";
+  | "settings"
+  | "account";
 
 const TRAFFIC_DATA = [
   { day: "Mon", visits: 320, stars: 840 },
@@ -60,7 +64,14 @@ const TRAFFIC_DATA = [
   { day: "Sun", visits: 685, stars: 2140 },
 ];
 
-export function AdminDashboard({ initialData }: { initialData: PortfolioData }) {
+export function AdminDashboard({
+  initialData,
+  adminEmail,
+}: {
+  initialData: PortfolioData;
+  adminEmail: string;
+}) {
+  const router = useRouter();
   const [data, setData] = useState<PortfolioData>(initialData);
   const [activeTab, setActiveTab] = useState<AdminTab>("dashboard");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -70,6 +81,61 @@ export function AdminDashboard({ initialData }: { initialData: PortfolioData }) 
   const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
   const [editingExpId, setEditingExpId] = useState<string | null>(null);
   const [editingEduId, setEditingEduId] = useState<string | null>(null);
+
+  // Admin account update state
+  const [currentAdminEmail, setCurrentAdminEmail] = useState(adminEmail);
+  const [accountForm, setAccountForm] = useState({
+    currentPassword: "",
+    newEmail: adminEmail,
+    newPassword: "",
+    confirmPassword: "",
+  });
+  const [accountSaving, setAccountSaving] = useState(false);
+  const [accountMsg, setAccountMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
+  const handleLogout = async () => {
+    await fetch("/api/admin/logout", { method: "POST" });
+    router.refresh();
+  };
+
+  const handleAccountUpdate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAccountMsg(null);
+    if (accountForm.newPassword && accountForm.newPassword !== accountForm.confirmPassword) {
+      setAccountMsg({ type: "err", text: "New passwords do not match." });
+      return;
+    }
+    setAccountSaving(true);
+    try {
+      const res = await fetch("/api/admin/account", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          currentPassword: accountForm.currentPassword,
+          newEmail: accountForm.newEmail,
+          newPassword: accountForm.newPassword || undefined,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Update failed");
+      setCurrentAdminEmail(json.email);
+      setAccountForm((f) => ({
+        ...f,
+        currentPassword: "",
+        newEmail: json.email,
+        newPassword: "",
+        confirmPassword: "",
+      }));
+      setAccountMsg({ type: "ok", text: "Admin credentials updated in database!" });
+    } catch (err) {
+      setAccountMsg({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to update account",
+      });
+    } finally {
+      setAccountSaving(false);
+    }
+  };
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -129,6 +195,7 @@ export function AdminDashboard({ initialData }: { initialData: PortfolioData }) 
       badge: unreadCount > 0 ? unreadCount : undefined,
     },
     { id: "settings", label: "Space FX & Settings", icon: <Settings className="h-4 w-4" /> },
+    { id: "account", label: "Admin Account", icon: <Shield className="h-4 w-4" /> },
   ];
 
   // Helper: Add new Project
@@ -283,7 +350,10 @@ export function AdminDashboard({ initialData }: { initialData: PortfolioData }) 
           })}
         </nav>
 
-        <div className="border-t border-white/10 p-4">
+        <div className="space-y-2 border-t border-white/10 p-4">
+          <div className="truncate px-1 font-mono text-[10px] text-[#98a4c7]">
+            Signed in: <span className="text-white">{currentAdminEmail}</span>
+          </div>
           <Link
             href="/"
             className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/12 bg-white/[0.04] px-3 py-2.5 font-mono text-xs text-white transition hover:border-[#00e5ff] hover:text-[#00e5ff]"
@@ -291,6 +361,14 @@ export function AdminDashboard({ initialData }: { initialData: PortfolioData }) 
             <span>View Live Portfolio</span>
             <ExternalLink className="h-3.5 w-3.5" />
           </Link>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="flex w-full items-center justify-center gap-2 rounded-xl border border-red-500/25 bg-red-500/10 px-3 py-2 font-mono text-xs text-red-300 transition hover:bg-red-500/20"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            <span>Logout</span>
+          </button>
         </div>
       </aside>
 
@@ -1902,6 +1980,92 @@ export function AdminDashboard({ initialData }: { initialData: PortfolioData }) 
                     />
                   </div>
                 </div>
+              </Card>
+            </div>
+          )}
+
+          {/* ================= 9. ADMIN ACCOUNT & CREDENTIALS ================= */}
+          {activeTab === "account" && (
+            <div className="max-w-2xl space-y-6">
+              <Card className="space-y-5">
+                <div>
+                  <h2 className="font-[family-name:var(--font-space-grotesk)] text-base font-semibold text-white">
+                    Admin Login Credentials (Database-Backed)
+                  </h2>
+                  <p className="mt-1 text-xs text-[#98a4c7]">
+                    Update your admin email/username or password. Changes are hashed and saved
+                    directly to MongoDB (<code className="text-[#00e5ff]">admin_users</code>).
+                  </p>
+                </div>
+
+                <form onSubmit={handleAccountUpdate} className="space-y-4">
+                  <div>
+                    <Label>Current Password *</Label>
+                    <Input
+                      type="password"
+                      required
+                      value={accountForm.currentPassword}
+                      onChange={(e) =>
+                        setAccountForm((f) => ({ ...f, currentPassword: e.target.value }))
+                      }
+                      placeholder="Enter current password to confirm"
+                    />
+                  </div>
+
+                  <div>
+                    <Label>Admin Email / Username</Label>
+                    <Input
+                      type="email"
+                      required
+                      value={accountForm.newEmail}
+                      onChange={(e) =>
+                        setAccountForm((f) => ({ ...f, newEmail: e.target.value }))
+                      }
+                    />
+                  </div>
+
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div>
+                      <Label>New Password (optional)</Label>
+                      <Input
+                        type="password"
+                        value={accountForm.newPassword}
+                        onChange={(e) =>
+                          setAccountForm((f) => ({ ...f, newPassword: e.target.value }))
+                        }
+                        placeholder="Leave blank to keep current"
+                      />
+                    </div>
+                    <div>
+                      <Label>Confirm New Password</Label>
+                      <Input
+                        type="password"
+                        value={accountForm.confirmPassword}
+                        onChange={(e) =>
+                          setAccountForm((f) => ({ ...f, confirmPassword: e.target.value }))
+                        }
+                        placeholder="Re-enter new password"
+                      />
+                    </div>
+                  </div>
+
+                  {accountMsg && (
+                    <div
+                      className={`rounded-xl border px-4 py-2.5 text-xs ${
+                        accountMsg.type === "ok"
+                          ? "border-[#00f5a0]/40 bg-[#00f5a0]/10 text-[#00f5a0]"
+                          : "border-[#ff4d5a]/40 bg-[#ff4d5a]/10 text-[#ff4d5a]"
+                      }`}
+                    >
+                      {accountMsg.text}
+                    </div>
+                  )}
+
+                  <Button type="submit" disabled={accountSaving}>
+                    <Shield className="h-4 w-4" />
+                    <span>{accountSaving ? "Updating..." : "Update Login Credentials"}</span>
+                  </Button>
+                </form>
               </Card>
             </div>
           )}

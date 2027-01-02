@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { ADMIN_SESSION_COOKIE, verifySessionToken } from "@/lib/auth/crypto";
 import { readPortfolioData, writePortfolioData } from "@/lib/store";
 import type { ContactMessage, PortfolioData } from "@/lib/types";
 
@@ -20,6 +21,11 @@ export async function GET() {
 }
 
 export async function PUT(request: NextRequest) {
+  const token = request.cookies.get(ADMIN_SESSION_COOKIE)?.value;
+  if (!verifySessionToken(token)) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
   try {
     const body = (await request.json()) as Partial<PortfolioData>;
     const current = await readPortfolioData();
